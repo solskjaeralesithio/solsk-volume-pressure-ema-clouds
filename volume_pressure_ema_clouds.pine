@@ -1,0 +1,273 @@
+//@version=6
+indicator("Volume Pressure & EMA Clouds", shorttitle="Volume Pressure & EMA Clouds", overlay=true, max_labels_count=500, max_lines_count=500, max_boxes_count=500)
+
+// ==========================================
+// 1. TREND & VOLUME PRESSURE SETTINGS
+// ==========================================
+grpVP = "1. Trend & Volume Pressure Settings"
+lookback      = input.int(10, "Trend Lookback Length", minval=1, group=grpVP, display=display.none)
+volSmaLen     = input.int(20, "Volume SMA Length", minval=1, group=grpVP, display=display.none)
+pressThresh   = input.float(80.0, "Pressure Threshold (%)", minval=1.0, maxval=100.0, group=grpVP, display=display.none)
+projBars      = input.int(5, "Box & Line Projection Length (Bars)", minval=1, group=grpVP, display=display.none)
+useConfBar    = input.bool(false, "Confirmed-Bar Lock (No Repainting)", group=grpVP, display=display.none)
+
+// ==========================================
+// 2. VISUALS, MARKERS & LABEL SETTINGS
+// ==========================================
+grpVis = "2. Visuals, Markers & Signal Labels"
+showCandleMask = input.bool(true, "Show Hollow White Candle Mask & Delta Fill", group=grpVis, display=display.none)
+buyDotCol      = input.color(#00ff00, "Buy Dot Color", group=grpVis, display=display.none)
+sellDotCol     = input.color(#ff0000, "Sell Dot Color", group=grpVis, display=display.none)
+xCol           = input.color(color.white, "X (Trap) Color", group=grpVis, display=display.none)
+dotSizeStr     = input.string("Tiny", "Dot Size (Green & Red)", options=["Auto", "Tiny", "Small", "Normal", "Large"], group=grpVis, display=display.none)
+xSizeStr       = input.string("Tiny", "X (Trap) Size", options=["Auto", "Tiny", "Small", "Normal", "Large"], group=grpVis, display=display.none)
+markerAtrLen   = input.int(14, "ATR Length (For Marker Spacing)", minval=1, group=grpVis, display=display.none)
+dotOffsetMult  = input.float(1.0, "Dot / X Distance from Candle (ATR Mult)", minval=0.0, step=0.1, group=grpVis, display=display.none)
+lblOffsetMult  = input.float(1.6, "B / S Label Distance from Candle (ATR Mult)", minval=0.0, step=0.1, group=grpVis, display=display.none)
+showLabels     = input.bool(true, "Show Buy/Sell % Labels", group=grpVis, display=display.none)
+lblMode        = input.string("Active Side Only", "Label Display Mode", options=["Active Side Only", "Both (B & S)"], group=grpVis, display=display.none)
+buyPrefix      = input.string("B", "Buy Label Text", group=grpVis, display=display.none)
+sellPrefix     = input.string("S", "Sell Label Text", group=grpVis, display=display.none)
+lblTextCol     = input.color(color.white, "Label Text Color", group=grpVis, display=display.none)
+lblSizeStr     = input.string("Small", "Label Size", options=["Auto", "Tiny", "Small", "Normal", "Large"], group=grpVis, display=display.none)
+
+// ==========================================
+// 3. STRUCTURE PANEL SETTINGS
+// ==========================================
+grpPanel = "3. Structure Panel Settings"
+showPanel    = input.bool(false, "Show Structure Panel", group=grpPanel, display=display.none)
+panelPos     = input.string("Top Right", "Panel Position", options=["Top Left", "Top Center", "Top Right", "Middle Left", "Middle Center", "Middle Right", "Bottom Left", "Bottom Center", "Bottom Right"], group=grpPanel, display=display.none)
+panelSizeStr = input.string("Small", "Panel Size", options=["Tiny", "Small", "Normal", "Large"], group=grpPanel, display=display.none)
+
+// ==========================================
+// 4. EMA CLOUDS - GENERAL MA SETTINGS
+// ==========================================
+grpGen = "4. EMA Clouds - General MA Settings"
+maType = input.string("EMA", "MA Type", options=["EMA", "SMA"], group=grpGen, display=display.none)
+maSrc  = input.source(close, "Source", group=grpGen, display=display.none)
+
+f_ma(float src, int len) =>
+    maType == "EMA" ? ta.ema(src, len) : ta.sma(src, len)
+
+f_size(string s) =>
+    switch s
+        "Auto"   => size.auto
+        "Tiny"   => size.tiny
+        "Small"  => size.small
+        "Normal" => size.normal
+        => size.large
+
+// ==========================================
+// 5. EMA CLOUDS - INTRADAY (Enabled by Default)
+// ==========================================
+grpIntra      = "5. EMA Clouds - Intraday"
+showIntra1    = input.bool(true, "Show Intraday Cloud 1", group=grpIntra, display=display.none)
+intra1FastLen = input.int(9, "Intraday Cloud 1 Fast Length", minval=1, group=grpIntra, display=display.none)
+intra1SlowLen = input.int(21, "Intraday Cloud 1 Slow Length", minval=1, group=grpIntra, display=display.none)
+
+showIntra2    = input.bool(true, "Show Intraday Cloud 2", group=grpIntra, display=display.none)
+intra2FastLen = input.int(34, "Intraday Cloud 2 Fast Length", minval=1, group=grpIntra, display=display.none)
+intra2SlowLen = input.int(50, "Intraday Cloud 2 Slow Length", minval=1, group=grpIntra, display=display.none)
+
+// ==========================================
+// 6. EMA CLOUDS - SWING (Disabled by Default)
+// ==========================================
+grpSwing      = "6. EMA Clouds - Swing"
+showSwing1    = input.bool(false, "Show Swing Cloud 1", group=grpSwing, display=display.none)
+swing1FastLen = input.int(12, "Swing Cloud 1 Fast Length", minval=1, group=grpSwing, display=display.none)
+swing1SlowLen = input.int(20, "Swing Cloud 1 Slow Length", minval=1, group=grpSwing, display=display.none)
+
+showSwing2    = input.bool(false, "Show Swing Cloud 2", group=grpSwing, display=display.none)
+swing2FastLen = input.int(34, "Swing Cloud 2 Fast Length", minval=1, group=grpSwing, display=display.none)
+swing2SlowLen = input.int(50, "Swing Cloud 2 Slow Length", minval=1, group=grpSwing, display=display.none)
+
+// ==========================================
+// 7. EMA CLOUDS - UNIVERSAL COLORS & OPACITY
+// ==========================================
+grpCol    = "7. EMA Clouds - Universal Colors"
+bullColor = input.color(color.green, "Bullish Color (Fast >= Slow)", group=grpCol, display=display.none)
+bearColor = input.color(color.red, "Bearish Color (Fast < Slow)", group=grpCol, display=display.none)
+c1Transp  = input.int(75, "Cloud 1 Transparency (More Transparent)", minval=0, maxval=100, group=grpCol, display=display.none)
+c2Transp  = input.int(58, "Cloud 2 Transparency (More Opaque)", minval=0, maxval=100, group=grpCol, display=display.none)
+
+color c1Bull = color.new(bullColor, c1Transp)
+color c1Bear = color.new(bearColor, c1Transp)
+color c2Bull = color.new(bullColor, c2Transp)
+color c2Bear = color.new(bearColor, c2Transp)
+
+// ==========================================
+// 8. CALCULATE & PLOT EMA CLOUDS
+// ==========================================
+intra1Fast = f_ma(maSrc, intra1FastLen)
+intra1Slow = f_ma(maSrc, intra1SlowLen)
+intra2Fast = f_ma(maSrc, intra2FastLen)
+intra2Slow = f_ma(maSrc, intra2SlowLen)
+
+swing1Fast = f_ma(maSrc, swing1FastLen)
+swing1Slow = f_ma(maSrc, swing1SlowLen)
+swing2Fast = f_ma(maSrc, swing2FastLen)
+swing2Slow = f_ma(maSrc, swing2SlowLen)
+
+color intra1Fill = intra1Fast >= intra1Slow ? c1Bull : c1Bear
+color intra2Fill = intra2Fast >= intra2Slow ? c2Bull : c2Bear
+color swing1Fill = swing1Fast >= swing1Slow ? c1Bull : c1Bear
+color swing2Fill = swing2Fast >= swing2Slow ? c2Bull : c2Bear
+
+pIntra1F = plot(showIntra1 ? intra1Fast : na, "Intraday Cloud 1 Fast", color=na, display=display.none)
+pIntra1S = plot(showIntra1 ? intra1Slow : na, "Intraday Cloud 1 Slow", color=na, display=display.none)
+pIntra2F = plot(showIntra2 ? intra2Fast : na, "Intraday Cloud 2 Fast", color=na, display=display.none)
+pIntra2S = plot(showIntra2 ? intra2Slow : na, "Intraday Cloud 2 Slow", color=na, display=display.none)
+
+pSwing1F = plot(showSwing1 ? swing1Fast : na, "Swing Cloud 1 Fast", color=na, display=display.none)
+pSwing1S = plot(showSwing1 ? swing1Slow : na, "Swing Cloud 1 Slow", color=na, display=display.none)
+pSwing2F = plot(showSwing2 ? swing2Fast : na, "Swing Cloud 2 Fast", color=na, display=display.none)
+pSwing2S = plot(showSwing2 ? swing2Slow : na, "Swing Cloud 2 Slow", color=na, display=display.none)
+
+fill(pIntra1F, pIntra1S, color=intra1Fill, title="Intraday Cloud 1 Fill")
+fill(pIntra2F, pIntra2S, color=intra2Fill, title="Intraday Cloud 2 Fill")
+fill(pSwing1F, pSwing1S, color=swing1Fill, title="Swing Cloud 1 Fill")
+fill(pSwing2F, pSwing2S, color=swing2Fill, title="Swing Cloud 2 Fill")
+
+// ==========================================
+// 9. TREND BRAIN & VOLUME SCANNER
+// ==========================================
+isBullish = close > close[lookback]
+currentTF = timeframe.period
+
+// Division-by-zero protection for flat doji candles
+candleRange = math.max(high - low, syminfo.mintick)
+float bV = volume * (close - low) / candleRange
+float sV = volume * (high - close) / candleRange
+float tV = bV + sV
+float dPB = (tV > 0) ? (bV / tV) * 100.0 : 0.0
+float dPS = (tV > 0) ? (sV / tV) * 100.0 : 0.0
+
+// ==========================================
+// 10. HOLLOW WHITE CANDLE MASK & DELTA FILL
+// ==========================================
+fillHigh = open + (close - open) * (dPB / 100.0)
+fillLow  = open + (close - open) * (1.0 - (dPS / 100.0))
+c_fill   = dPB > dPS ? color.new(#089981, 20) : color.new(#f23645, 20)
+
+plotcandle(
+     showCandleMask ? open : na,
+     showCandleMask ? high : na,
+     showCandleMask ? low : na,
+     showCandleMask ? close : na,
+     color=color.white,
+     bordercolor=color.new(color.gray, 40),
+     wickcolor=color.new(color.gray, 40),
+     title="White Candle Mask",
+     display=display.pane
+)
+plotcandle(
+     showCandleMask ? open : na,
+     showCandleMask ? (close > open ? fillHigh : open) : na,
+     showCandleMask ? open : na,
+     showCandleMask ? (close < open ? fillLow : open) : na,
+     color=c_fill,
+     bordercolor=c_fill,
+     title="Delta Pressure Fill",
+     display=display.pane
+)
+
+// ==========================================
+// 11. SIGNAL DETECTION & SMART TRAP FILTER
+// ==========================================
+avgV = ta.sma(volume, volSmaLen)
+barOk = not useConfBar or barstate.isconfirmed
+
+isEntry      = barOk and volume > avgV and (dPB > pressThresh or dPS > pressThresh)
+isBuySignal  = isEntry and dPB > pressThresh
+isSellSignal = isEntry and dPS > pressThresh
+
+// Counter-trend traps (Absorption filter)
+isFakeBuy  = isBuySignal and not isBullish
+isFakeSell = isSellSignal and isBullish
+
+// Valid trend-aligned signals
+isValidBuy  = isBuySignal and not isFakeBuy
+isValidSell = isSellSignal and not isFakeSell
+
+// ==========================================
+// 12. DOTS, X MARKS, LABELS, LINES & BOXES
+// ==========================================
+atrVal    = ta.atr(markerAtrLen)
+dotOffset = atrVal * dotOffsetMult
+lblOffset = atrVal * lblOffsetMult
+
+dotSize = f_size(dotSizeStr)
+xSize   = f_size(xSizeStr)
+lblSize = f_size(lblSizeStr)
+
+transpBg = color.new(color.white, 100)
+
+if isEntry
+    // Buy Marker (Green Dot + Optional X)
+    if isBuySignal
+        label.new(bar_index, low - dotOffset, "●", style=label.style_label_center, color=transpBg, textcolor=buyDotCol, size=dotSize)
+        if isFakeBuy
+            label.new(bar_index, low - dotOffset, "✕", style=label.style_label_center, color=transpBg, textcolor=xCol, size=xSize)
+
+    // Sell Marker (Red Dot + Optional X)
+    if isSellSignal
+        label.new(bar_index, high + dotOffset, "●", style=label.style_label_center, color=transpBg, textcolor=sellDotCol, size=dotSize)
+        if isFakeSell
+            label.new(bar_index, high + dotOffset, "✕", style=label.style_label_center, color=transpBg, textcolor=xCol, size=xSize)
+
+    // Buy / Sell % Label (Buy below green dot, Sell above red dot)
+    if showLabels
+        txt = lblMode == "Both (B & S)" ? (buyPrefix + ": " + str.tostring(dPB, "0") + "% | " + sellPrefix + ": " + str.tostring(dPS, "0") + "%") : (isBuySignal ? buyPrefix + ": " + str.tostring(dPB, "0") + "%" : sellPrefix + ": " + str.tostring(dPS, "0") + "%")
+        if isBuySignal
+            label.new(bar_index, low - lblOffset, txt, style=label.style_label_up, color=transpBg, textcolor=lblTextCol, size=lblSize)
+        if isSellSignal
+            label.new(bar_index, high + lblOffset, txt, style=label.style_label_down, color=transpBg, textcolor=lblTextCol, size=lblSize)
+
+    midPrice = (high + low) / 2.0
+
+    // Valid SELL Scenario (Sell dot + Bearish structure)
+    if isValidSell
+        line.new(bar_index, high, bar_index + projBars, high, color=color.red, width=1)
+        line.new(bar_index, midPrice, bar_index + projBars, midPrice, color=color.red, style=line.style_dashed, width=1)
+        box.new(bar_index, open, bar_index + projBars, close, border_color=color.new(color.red, 80), bgcolor=color.new(color.red, 90))
+
+    // Valid BUY Scenario (Buy dot + Bullish structure)
+    if isValidBuy
+        line.new(bar_index, low, bar_index + projBars, low, color=color.green, width=1)
+        line.new(bar_index, midPrice, bar_index + projBars, midPrice, color=color.green, style=line.style_dashed, width=1)
+        box.new(bar_index, open, bar_index + projBars, close, border_color=color.new(color.green, 80), bgcolor=color.new(color.green, 90))
+
+// ==========================================
+// 13. STRUCTURE PANEL (Default: HIDDEN, Size: Small)
+// ==========================================
+pos = switch panelPos
+    "Top Left"      => position.top_left
+    "Top Center"    => position.top_center
+    "Top Right"     => position.top_right
+    "Middle Left"   => position.middle_left
+    "Middle Center" => position.middle_center
+    "Middle Right"  => position.middle_right
+    "Bottom Left"   => position.bottom_left
+    "Bottom Center" => position.bottom_center
+    => position.bottom_right
+
+tSize = switch panelSizeStr
+    "Tiny"   => size.tiny
+    "Small"  => size.small
+    "Normal" => size.normal
+    => size.large
+
+var table panel = table.new(pos, 2, 1, border_width=1)
+if barstate.islast and showPanel
+    table.cell(panel, 0, 0, "STRUCTURE " + currentTF, bgcolor=#1e222d, text_color=color.white, text_size=tSize)
+    bg_color = isBullish ? #089981 : #f23645
+    txt_trend = isBullish ? "BULLISH" : "BEARISH"
+    table.cell(panel, 1, 0, txt_trend, bgcolor=bg_color, text_color=color.white, text_size=tSize)
+
+// ==========================================
+// 14. ALERT CONDITIONS (All 4 Signals)
+// ==========================================
+alertcondition(isValidBuy,  title="Valid Buy Signal",       message="Volume Pressure & EMA Clouds: VALID BUY Signal on {{ticker}} ({{interval}}) at {{close}}")
+alertcondition(isValidSell, title="Valid Sell Signal",      message="Volume Pressure & EMA Clouds: VALID SELL Signal on {{ticker}} ({{interval}}) at {{close}}")
+alertcondition(isFakeBuy,   title="False Buy Trap Signal",  message="Volume Pressure & EMA Clouds: FALSE BUY (Trap) Signal on {{ticker}} ({{interval}}) at {{close}}")
+alertcondition(isFakeSell,  title="False Sell Trap Signal", message="Volume Pressure & EMA Clouds: FALSE SELL (Trap) Signal on {{ticker}} ({{interval}}) at {{close}}")
